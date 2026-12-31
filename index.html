@@ -107,6 +107,12 @@
             <button type="button" onclick="document.getElementById('partnerToast').classList.add('hidden')" class="text-white/80 hover:text-white text-xs font-bold shrink-0">✕</button>
         </div>
 
+        <!-- Bandeau Mise à jour PWA -->
+        <div id="updateToast" class="hidden fixed bottom-6 left-1/2 -translate-x-1/2 z-50 w-[92%] max-w-md rounded-2xl bg-indigo-600 text-white px-4 py-3 shadow-xl flex items-center justify-between gap-3">
+            <span class="text-xs font-semibold">🔄 Nouvelle mise à jour disponible</span>
+            <button type="button" onclick="applyPendingUpdate()" class="px-3 py-1.5 rounded-xl bg-white text-indigo-700 text-xs font-bold shrink-0 active:scale-95 transition">Mettre à jour</button>
+        </div>
+
         <!-- ONGLET ACCUEIL -->
         <section id="tab-dashboard" class="space-y-4">
 
@@ -317,11 +323,14 @@
         let undoTimer = null;
         let partnerToastTimer = null;
         let confirmResetPending = false;
+        let pendingServiceWorker = null;
         let hasInitialCloudSnapshot = false;
         let knownLogIds = new Set();
         let knownGrowthIds = new Set();
         let knownApptIds = new Set();
         let expandedLogbookDays = new Set();
+        let pendingSwRegistration = null;
+        let swReloading = false;
 
         function defaultState() {
             return {
@@ -1667,6 +1676,24 @@
             window.location.replace(url.toString());
         }
 
+        function showUpdateBanner(reg) {
+            pendingSwRegistration = reg || pendingSwRegistration;
+            const toast = document.getElementById('updateToast');
+            if (toast) toast.classList.remove('hidden');
+        }
+
+        async function applyPwaUpdate() {
+            const toast = document.getElementById('updateToast');
+            if (toast) toast.classList.add('hidden');
+            try {
+                if (pendingSwRegistration && pendingSwRegistration.waiting) {
+                    pendingSwRegistration.waiting.postMessage({ type: 'SKIP_WAITING' });
+                    return;
+                }
+            } catch {}
+            await forcePwaRefresh();
+        }
+
         function renderAll() {
             applyTheme();
             renderHeader();
@@ -1678,7 +1705,42 @@
         }
 
         if ('serviceWorker' in navigator) {
-            navigator.serviceWorker.register('sw.js?v=3').then(reg => reg.update()).catch(() => {});
+            navigator.serviceWorker.register('sw.js?v=4').then(reg => {
+                const showUpdateIfWaiting = () => {
+                    if (reg.waiting) {
+                        pendingServiceWorker = reg.waiting;
+                        document.getElementById('updateToast')?.classList.remove('hidden');
+                    }
+                };
+                showUpdateIfWaiting();
+                reg.addEventListener('updatefound', () => {
+                    const worker = reg.installing;
+                    if (!worker) return;
+                    worker.addEventListener('statechange', () => {
+                        if (worker.state === 'installed' && navigator.serviceWorker.controller) {
+                            pendingServiceWorker = worker;
+                            document.getElementById('updateToast')?.classList.remove('hidden');
+                        }
+                    });
+                });
+                reg.update().catch(() => {});
+                setInterval(() => reg.update().catch(() => {}), 5 * 60 * 1000);
+            }).catch(() => {});
+
+            let refreshing = false;
+            navigator.serviceWorker.addEventListener('controllerchange', () => {
+                if (refreshing) return;
+                refreshing = true;
+                window.location.reload();
+            });
+        }
+
+        function applyPendingUpdate() {
+            if (pendingServiceWorker) {
+                pendingServiceWorker.postMessage({ type: 'SKIP_WAITING' });
+            } else {
+                forcePwaRefresh();
+            }
         }
 
         knownLogIds = new Set((state.logs || []).map(l => l.id).filter(Boolean));
