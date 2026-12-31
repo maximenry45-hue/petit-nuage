@@ -87,10 +87,7 @@
 
             <!-- 2 onglets -->
             <div class="grid grid-cols-2 gap-1 bg-[#F3EFE8] dark:bg-slate-800/90 p-1 rounded-2xl border border-[#EAE4DA] dark:border-slate-700">
-                <button type="button" id="tabBtn-dashboard" onclick="switchTab('dashboard')" class="py-2 rounded-xl text-xs font-bold bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-2xs flex flex-col items-center justify-center gap-0.5 leading-tight">
-                    <span class="flex items-center gap-1.5">🏠 <span>Accueil</span></span>
-                    <span class="text-[10px] font-medium text-amber-600 dark:text-amber-400">test</span>
-                </button>
+                <button type="button" id="tabBtn-dashboard" onclick="switchTab('dashboard')" class="py-2 rounded-xl text-xs font-bold bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-2xs flex items-center justify-center gap-1.5">🏠 <span>Accueil</span></button>
                 <button type="button" id="tabBtn-charts" onclick="switchTab('charts')" class="py-2 rounded-xl text-xs font-semibold text-slate-600 dark:text-slate-400 flex items-center justify-center gap-1.5">📈 <span>Courbes</span></button>
             </div>
         </div>
@@ -948,8 +945,8 @@
             const dashBtn = document.getElementById('tabBtn-dashboard');
             const chartBtn = document.getElementById('tabBtn-charts');
             dashBtn.className = isDash
-                ? 'py-2 rounded-xl text-xs font-bold bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-2xs flex flex-col items-center justify-center gap-0.5 leading-tight'
-                : 'py-2 rounded-xl text-xs font-semibold text-slate-600 dark:text-slate-400 flex flex-col items-center justify-center gap-0.5 leading-tight';
+                ? 'py-2 rounded-xl text-xs font-bold bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-2xs flex items-center justify-center gap-1.5'
+                : 'py-2 rounded-xl text-xs font-semibold text-slate-600 dark:text-slate-400 flex items-center justify-center gap-1.5';
             chartBtn.className = !isDash
                 ? 'py-2 rounded-xl text-xs font-bold bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-2xs flex items-center justify-center gap-1.5'
                 : 'py-2 rounded-xl text-xs font-semibold text-slate-600 dark:text-slate-400 flex items-center justify-center gap-1.5';
