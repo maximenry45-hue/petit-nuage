@@ -71,7 +71,7 @@
                             <span id="babyNameDisplay" class="font-display font-bold text-xl leading-tight truncate">Rosalia</span>
                             <span id="syncDot" class="w-2 h-2 rounded-full bg-emerald-500 shrink-0" title="Synchro"></span>
                             <span id="syncLabel" class="text-xs font-medium text-slate-500 dark:text-slate-400">Local</span>
-                            <span id="appVersionBadge" class="text-[11px] font-semibold text-slate-400 dark:text-slate-500">• mise à jour 1.0</span>
+                            <span id="appVersionBadge" class="px-1.5 py-0.5 rounded-md bg-stone-100 dark:bg-slate-800 text-[10px] font-semibold text-slate-500 dark:text-slate-400 tabular-nums">v1.0</span>
                         </div>
                         <p id="headerAge" class="text-xs text-slate-500 dark:text-slate-400 truncate">5 kg • 58 cm</p>
                     </div>
@@ -313,7 +313,7 @@
         const STORAGE_KEY = 'petit_nuage_v1';
         const BACKUP_KEY = 'petit_nuage_backup_v1';
         const APP_VERSION = '1.0';
-        const APP_VERSION_LABEL = `mise à jour ${APP_VERSION}`;
+        const APP_VERSION_LABEL = `v${APP_VERSION}`;
 
         let state = loadLocalState();
         let activeFilter = 'all';
@@ -333,7 +333,6 @@
         let knownApptIds = new Set();
         let expandedLogbookDays = new Set();
         let pendingSwRegistration = null;
-        let swReloading = false;
 
         function defaultState() {
             return {
@@ -437,13 +436,8 @@
             if (!cleanTopic) return Promise.resolve({ ok: false, reason: 'invalid' });
 
             const baseUrl = `https://ntfy.sh/${encodeURIComponent(cleanTopic)}`;
-            const payload = JSON.stringify({
-                topic: cleanTopic,
-                title,
-                message
-            });
+            const payload = JSON.stringify({ topic: cleanTopic, title, message });
 
-            // 1. Envoi JSON direct vers la racine ntfy.sh (évite les en-têtes non-CORS)
             return fetch('https://ntfy.sh/', {
                 method: 'POST',
                 headers: { 'Content-Type': 'text/plain;charset=UTF-8' },
@@ -451,24 +445,13 @@
             })
                 .then(res => {
                     if (res.ok) return { ok: true, status: res.status, topic: cleanTopic, url: baseUrl };
-                    // 2. Fallback POST texte simple sur l'URL du topic
                     return fetch(baseUrl, {
                         method: 'POST',
                         headers: { 'Content-Type': 'text/plain;charset=UTF-8' },
                         body: message
-                    }).then(res2 => ({
-                        ok: res2.ok,
-                        status: res2.status,
-                        topic: cleanTopic,
-                        url: baseUrl
-                    }));
+                    }).then(res2 => ({ ok: res2.ok, status: res2.status, topic: cleanTopic, url: baseUrl }));
                 })
-                .catch(err => ({
-                    ok: false,
-                    reason: err?.message || 'network',
-                    topic: cleanTopic,
-                    url: baseUrl
-                }));
+                .catch(err => ({ ok: false, reason: err?.message || 'network', topic: cleanTopic, url: baseUrl }));
         }
 
         function showPartnerNotification(message) {
@@ -691,7 +674,7 @@
         function renderHeader() {
             document.getElementById('babyNameDisplay').textContent = state.profile.name || 'Bébé';
             const versionEl = document.getElementById('appVersionBadge');
-            if (versionEl) versionEl.textContent = `• ${APP_VERSION_LABEL}`;
+            if (versionEl) versionEl.textContent = APP_VERSION_LABEL;
             const parts = [];
             const ageStr = formatAgeDetailed();
             if (ageStr) parts.push(ageStr);
@@ -1598,57 +1581,6 @@
             closeModal();
         }
 
-        function copyNtfyTopicUrl() {
-            const topicInput = (document.getElementById('setNtfyTopic')?.value || state.ntfyTopic || '').trim();
-            const cleanTopic = topicInput
-                .replace(/^https?:\/\/(www\.)?ntfy\.sh\//i, '')
-                .replace(/^\/+|\/+$/g, '');
-            const msg = document.getElementById('settingsMsg');
-            if (!cleanTopic) {
-                if (msg) msg.textContent = 'Entre d’abord un sujet ntfy.';
-                return;
-            }
-            const url = `https://ntfy.sh/${cleanTopic}`;
-            const ta = document.createElement('textarea');
-            ta.value = url;
-            ta.style.position = 'fixed';
-            ta.style.opacity = '0';
-            document.body.appendChild(ta);
-            ta.select();
-            try {
-                document.execCommand('copy');
-                if (msg) msg.textContent = `Copié : ${url}`;
-            } catch {
-                if (msg) msg.textContent = url;
-            }
-            document.body.removeChild(ta);
-        }
-
-        function testNtfyNotification() {
-            const topicInput = (document.getElementById('setNtfyTopic')?.value || '').trim();
-            const cleanTopic = topicInput
-                .replace(/^https?:\/\/(www\.)?ntfy\.sh\//i, '')
-                .replace(/^\/+|\/+$/g, '');
-            if (cleanTopic) {
-                state.ntfyTopic = cleanTopic;
-                saveLocalState();
-            }
-            const msg = document.getElementById('settingsMsg');
-            if (!state.ntfyTopic) {
-                if (msg) msg.textContent = 'Entre d’abord un sujet ntfy privé.';
-                return;
-            }
-            if (msg) msg.textContent = 'Envoi du test ntfy…';
-            sendNtfyNotification(`Test Petit Nuage pour ${state.profile.name || 'Bébé'}`).then(res => {
-                if (!msg) return;
-                if (res.ok) {
-                    msg.textContent = `[v2] OK (${res.status}) sur "${res.topic}". Si rien dans l'app ntfy : vérifie Réglages iPhone → Notifications → ntfy.`;
-                } else {
-                    msg.textContent = `[v2] Erreur (${res.status || res.reason}). Vérifie VPN, bloqueur de pub ou Relais privé iCloud.`;
-                }
-            });
-        }
-
         function resetLocalData() {
             if (!confirmResetPending) {
                 confirmResetPending = true;
@@ -1681,24 +1613,6 @@
             window.location.replace(url.toString());
         }
 
-        function showUpdateBanner(reg) {
-            pendingSwRegistration = reg || pendingSwRegistration;
-            const toast = document.getElementById('updateToast');
-            if (toast) toast.classList.remove('hidden');
-        }
-
-        async function applyPwaUpdate() {
-            const toast = document.getElementById('updateToast');
-            if (toast) toast.classList.add('hidden');
-            try {
-                if (pendingSwRegistration && pendingSwRegistration.waiting) {
-                    pendingSwRegistration.waiting.postMessage({ type: 'SKIP_WAITING' });
-                    return;
-                }
-            } catch {}
-            await forcePwaRefresh();
-        }
-
         function renderAll() {
             applyTheme();
             renderHeader();
@@ -1711,6 +1625,7 @@
 
         if ('serviceWorker' in navigator) {
             navigator.serviceWorker.register(`sw.js?v=${APP_VERSION}`).then(reg => {
+                pendingSwRegistration = reg;
                 const showUpdateIfWaiting = () => {
                     if (reg.waiting) {
                         pendingServiceWorker = reg.waiting;
