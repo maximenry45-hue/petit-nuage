@@ -1,5 +1,6 @@
 // Service Worker Petit Nuage — prêt pour les notifications Push (FCM / Web Push)
-const CACHE_NAME = 'petit-nuage-v1.1';
+const CACHE_NAME = 'petit-nuage-v1.2';
+
 
 self.addEventListener('install', event => {
     event.waitUntil(
