@@ -87,7 +87,10 @@
 
             <!-- 2 onglets -->
             <div class="grid grid-cols-2 gap-1 bg-[#F3EFE8] dark:bg-slate-800/90 p-1 rounded-2xl border border-[#EAE4DA] dark:border-slate-700">
-                <button type="button" id="tabBtn-dashboard" onclick="switchTab('dashboard')" class="py-2 rounded-xl text-xs font-bold bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-2xs flex items-center justify-center gap-1.5">🏠 <span>Accueil</span></button>
+                <button type="button" id="tabBtn-dashboard" onclick="switchTab('dashboard')" class="py-2 rounded-xl text-xs font-bold bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-2xs flex flex-col items-center justify-center gap-0.5 leading-tight">
+                    <span class="flex items-center gap-1.5">🏠 <span>Accueil</span></span>
+                    <span class="text-[10px] font-medium text-amber-600 dark:text-amber-400">test</span>
+                </button>
                 <button type="button" id="tabBtn-charts" onclick="switchTab('charts')" class="py-2 rounded-xl text-xs font-semibold text-slate-600 dark:text-slate-400 flex items-center justify-center gap-1.5">📈 <span>Courbes</span></button>
             </div>
         </div>
@@ -327,6 +330,7 @@
             return {
                 theme: 'light',
                 familyCode: '',
+                ntfyTopic: '',
                 profile: {
                     name: 'Rosalia',
                     sex: 'girl',
@@ -413,6 +417,49 @@
             if (item.type === 'diaper') return `Couche (${item.kind || 'Couche'})`;
             if (item.type === 'med') return `Soin : ${item.medName || 'Soin'}`;
             return 'Nouvelle entrée';
+        }
+
+        function sendNtfyNotification(message, title = 'Petit Nuage') {
+            const topic = (state.ntfyTopic || '').trim();
+            if (!topic || !message) return Promise.resolve({ ok: false, reason: 'missing' });
+            const cleanTopic = topic
+                .replace(/^https?:\/\/(www\.)?ntfy\.sh\//i, '')
+                .replace(/^\/+|\/+$/g, '');
+            if (!cleanTopic) return Promise.resolve({ ok: false, reason: 'invalid' });
+
+            const baseUrl = `https://ntfy.sh/${encodeURIComponent(cleanTopic)}`;
+            const payload = JSON.stringify({
+                topic: cleanTopic,
+                title,
+                message
+            });
+
+            // 1. Envoi JSON direct vers la racine ntfy.sh (évite les en-têtes non-CORS)
+            return fetch('https://ntfy.sh/', {
+                method: 'POST',
+                headers: { 'Content-Type': 'text/plain;charset=UTF-8' },
+                body: payload
+            })
+                .then(res => {
+                    if (res.ok) return { ok: true, status: res.status, topic: cleanTopic, url: baseUrl };
+                    // 2. Fallback POST texte simple sur l'URL du topic
+                    return fetch(baseUrl, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'text/plain;charset=UTF-8' },
+                        body: message
+                    }).then(res2 => ({
+                        ok: res2.ok,
+                        status: res2.status,
+                        topic: cleanTopic,
+                        url: baseUrl
+                    }));
+                })
+                .catch(err => ({
+                    ok: false,
+                    reason: err?.message || 'network',
+                    topic: cleanTopic,
+                    url: baseUrl
+                }));
         }
 
         function showPartnerNotification(message) {
@@ -901,8 +948,8 @@
             const dashBtn = document.getElementById('tabBtn-dashboard');
             const chartBtn = document.getElementById('tabBtn-charts');
             dashBtn.className = isDash
-                ? 'py-2 rounded-xl text-xs font-bold bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-2xs flex items-center justify-center gap-1.5'
-                : 'py-2 rounded-xl text-xs font-semibold text-slate-600 dark:text-slate-400 flex items-center justify-center gap-1.5';
+                ? 'py-2 rounded-xl text-xs font-bold bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-2xs flex flex-col items-center justify-center gap-0.5 leading-tight'
+                : 'py-2 rounded-xl text-xs font-semibold text-slate-600 dark:text-slate-400 flex flex-col items-center justify-center gap-0.5 leading-tight';
             chartBtn.className = !isDash
                 ? 'py-2 rounded-xl text-xs font-bold bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-2xs flex items-center justify-center gap-1.5'
                 : 'py-2 rounded-xl text-xs font-semibold text-slate-600 dark:text-slate-400 flex items-center justify-center gap-1.5';
@@ -1061,7 +1108,9 @@
             lastAddedLogId = id;
             saveState();
             renderAll();
-            showUndoToast(describeLog(entry));
+            const desc = describeLog(entry);
+            showUndoToast(desc);
+            sendNtfyNotification(`${state.profile.name || 'Bébé'} : ${desc}`);
         }
 
         function showUndoToast(label) {
@@ -1087,6 +1136,7 @@
                 state.sleepStart = Date.now();
                 saveState();
                 renderAll();
+                sendNtfyNotification(`${state.profile.name || 'Bébé'} : Début de sommeil`);
             }
         }
 
@@ -1131,6 +1181,7 @@
             const end = Date.now();
             state.sleepStart = null;
             addLog({ type: 'sleep', ts: start, endTs: end });
+            sendNtfyNotification(`${state.profile.name || 'Bébé'} : Réveil (${formatDurationShort(end - start)})`);
         }
 
         function openModal(html) {
@@ -1470,18 +1521,11 @@
                     const prev = document.getElementById('settingsPhotoPreview');
                     if (prev) { prev.src = state.profile.photoUrl; prev.classList.remove('hidden'); }
                     const msg = document.getElementById('settingsMsg');
-                    if (msg) msg.textContent = 'Photo prête — appuyez sur Enregistrer.';
+                    if (msg) msg.textContent = 'Photo mise à jour (pensez à enregistrer).';
                 };
                 img.src = e.target.result;
             };
             reader.readAsDataURL(file);
-        }
-
-        function removeBabyPhoto() {
-            state.profile.photoUrl = '';
-            const prev = document.getElementById('settingsPhotoPreview');
-            if (prev) prev.classList.add('hidden');
-            renderHeader();
         }
 
         function openSettingsModal() {
@@ -1493,98 +1537,110 @@
                 </div>
                 <div class="space-y-3">
                     <div class="flex items-center gap-3">
-                        <img id="settingsPhotoPreview" src="${p.photoUrl || ''}" class="${p.photoUrl ? '' : 'hidden'} w-12 h-12 rounded-full object-cover border border-slate-200" />
-                        <label class="px-3 py-2 rounded-xl bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-200 text-xs font-bold cursor-pointer">
-                            📷 Importer une photo
-                            <input type="file" accept="image/*" class="hidden" onchange="handlePhotoUpload(event)" />
+                        <img id="settingsPhotoPreview" src="${p.photoUrl || ''}" alt="Aperçu" class="${p.photoUrl ? '' : 'hidden'} w-12 h-12 rounded-full object-cover shrink-0" />
+                        <label class="flex-1 px-3 py-2 rounded-2xl bg-[#F7F4EF] dark:bg-slate-800 text-xs font-bold text-center cursor-pointer">
+                            📷 Choisir une photo
+                            <input type="file" accept="image/*" onchange="handlePhotoUpload(event)" class="hidden" />
                         </label>
-                        ${p.photoUrl ? `<button type="button" onclick="removeBabyPhoto()" class="text-xs font-bold text-rose-500">Retirer</button>` : ''}
                     </div>
-                    <input id="setName" type="text" value="${p.name || ''}" placeholder="Prénom" class="w-full px-3.5 py-2.5 rounded-2xl bg-[#F7F4EF] dark:bg-slate-800 text-sm" />
                     <div class="grid grid-cols-2 gap-2">
-                        <select id="setSex" class="px-3 py-2.5 rounded-2xl bg-[#F7F4EF] dark:bg-slate-800 text-sm">
+                        <input id="setName" type="text" value="${p.name || ''}" placeholder="Prénom" class="w-full px-3 py-2.5 rounded-2xl bg-[#F7F4EF] dark:bg-slate-800 text-sm" />
+                        <select id="setSex" class="w-full px-3 py-2.5 rounded-2xl bg-[#F7F4EF] dark:bg-slate-800 text-sm">
                             <option value="girl" ${p.sex === 'girl' ? 'selected' : ''}>Fille</option>
                             <option value="boy" ${p.sex === 'boy' ? 'selected' : ''}>Garçon</option>
                         </select>
-                        <input id="setBirth" type="date" value="${p.birthDate || ''}" class="w-full px-3.5 py-2.5 rounded-2xl bg-[#F7F4EF] dark:bg-slate-800 text-sm" />
                     </div>
                     <div class="grid grid-cols-2 gap-2">
-                        <input id="setWeight" type="number" step="0.1" value="${p.weightKg || ''}" placeholder="Poids (kg)" class="w-full px-3.5 py-2.5 rounded-2xl bg-[#F7F4EF] dark:bg-slate-800 text-sm" />
-                        <input id="setHeight" type="number" step="0.5" value="${p.heightCm || ''}" placeholder="Taille (cm)" class="w-full px-3.5 py-2.5 rounded-2xl bg-[#F7F4EF] dark:bg-slate-800 text-sm" />
+                        <input id="setWeight" type="number" step="0.01" value="${p.weightKg || ''}" placeholder="Poids (kg)" class="w-full px-3 py-2.5 rounded-2xl bg-[#F7F4EF] dark:bg-slate-800 text-sm" />
+                        <input id="setHeight" type="number" step="0.1" value="${p.heightCm || ''}" placeholder="Taille (cm)" class="w-full px-3 py-2.5 rounded-2xl bg-[#F7F4EF] dark:bg-slate-800 text-sm" />
                     </div>
-                    <input id="setDoctorPhone" type="tel" value="${p.doctorPhone || ''}" placeholder="Téléphone du médecin / pédiatre" class="w-full px-3.5 py-2.5 rounded-2xl bg-[#F7F4EF] dark:bg-slate-800 text-sm" />
-                    <input id="setFamilyCode" type="text" value="${state.familyCode || ''}" placeholder="Code famille (synchro Firebase)" class="w-full px-3.5 py-2.5 rounded-2xl bg-[#F7F4EF] dark:bg-slate-800 text-sm" />
-                    <button type="button" onclick="requestPartnerNotifications()" class="w-full py-2.5 rounded-2xl bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 text-xs font-bold">🔔 Activer les notifications partenaire</button>
                     <div class="grid grid-cols-2 gap-2">
-                        <button type="button" onclick="exportDataJSON()" class="py-2.5 rounded-2xl bg-[#F3EFE8] dark:bg-slate-800 text-xs font-bold text-slate-700 dark:text-slate-200">⬇️ Export JSON</button>
-                        <label class="py-2.5 rounded-2xl bg-[#F3EFE8] dark:bg-slate-800 text-xs font-bold text-slate-700 dark:text-slate-200 text-center cursor-pointer">
-                            ⬆️ Import JSON
-                            <input type="file" accept="application/json" class="hidden" onchange="importDataJSON(event)" />
-                        </label>
+                        <input id="setBirthDate" type="date" value="${p.birthDate || ''}" class="w-full px-3 py-2.5 rounded-2xl bg-[#F7F4EF] dark:bg-slate-800 text-sm" />
+                        <input id="setDoctorPhone" type="tel" value="${p.doctorPhone || ''}" placeholder="Tél. médecin" class="w-full px-3 py-2.5 rounded-2xl bg-[#F7F4EF] dark:bg-slate-800 text-sm" />
                     </div>
-                    <p id="settingsMsg" class="text-[11px] text-center text-slate-500"></p>
+                    <input id="setFamilyCode" type="text" value="${state.familyCode || ''}" placeholder="Code famille Firebase" class="w-full px-3.5 py-2.5 rounded-2xl bg-[#F7F4EF] dark:bg-slate-800 text-sm" />
+                    <input id="setNtfyTopic" type="text" value="${state.ntfyTopic || ''}" placeholder="Sujet ntfy privé (ex: petit-nuage-rosalia-x9k4m2p7)" class="w-full px-3.5 py-2.5 rounded-2xl bg-[#F7F4EF] dark:bg-slate-800 text-sm" />
+                    <div class="grid grid-cols-2 gap-2">
+                        <button type="button" onclick="testNtfyNotification()" class="py-2.5 rounded-2xl bg-sky-50 dark:bg-sky-950/40 text-sky-700 dark:text-sky-200 font-bold text-xs">🚀 Tester ntfy</button>
+                        <button type="button" onclick="copyNtfyTopicUrl()" class="py-2.5 rounded-2xl bg-[#F3EFE8] dark:bg-slate-800 text-xs font-bold">📋 Copier URL</button>
+                    </div>
+                    <button type="button" onclick="requestPartnerNotifications()" class="w-full py-2 rounded-2xl bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-200 font-bold text-xs">🔔 Activer notifications navigateur</button>
+                    <p id="settingsMsg" class="text-xs text-slate-500 dark:text-slate-400 min-h-[1rem]"></p>
+                    <p class="text-[10px] text-slate-400 text-right">Build: ntfy-clean-v2</p>
                     <button type="button" onclick="saveSettings()" class="w-full py-3 rounded-2xl bg-slate-900 dark:bg-white text-white dark:text-slate-900 font-bold text-sm">Enregistrer</button>
-                    <button type="button" onclick="resetLocalData()" class="w-full py-2 rounded-2xl text-rose-500 text-xs font-bold">Réinitialiser les données locales</button>
+                    <button type="button" onclick="resetLocalData()" class="w-full py-2 rounded-2xl text-rose-600 font-bold text-xs">Réinitialiser les données locales</button>
                 </div>
             `);
         }
 
-        function exportDataJSON() {
-            try {
-                const blob = new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' });
-                const url = URL.createObjectURL(blob);
-                const a = document.createElement('a');
-                a.href = url;
-                a.download = `petit-nuage-${localDateKey()}.json`;
-                a.click();
-                URL.revokeObjectURL(url);
-                const msg = document.getElementById('settingsMsg');
-                if (msg) msg.textContent = 'Sauvegarde JSON téléchargée !';
-            } catch {
-                const msg = document.getElementById('settingsMsg');
-                if (msg) msg.textContent = "Erreur lors de l'export JSON.";
-            }
-        }
-
-        function importDataJSON(event) {
-            const file = event.target.files && event.target.files[0];
-            if (!file) return;
-            const reader = new FileReader();
-            reader.onload = e => {
-                try {
-                    const imported = JSON.parse(e.target.result);
-                    state = { ...defaultState(), ...imported };
-                    state.profile = { ...defaultState().profile, ...(imported.profile || {}) };
-                    state.growthHistory = Array.isArray(imported.growthHistory) ? imported.growthHistory : [];
-                    state.logs = Array.isArray(imported.logs) ? imported.logs : [];
-                    state.appointments = Array.isArray(imported.appointments) ? imported.appointments : [];
-                    saveState();
-                    renderAll();
-                    initFirebaseSync();
-                    const msg = document.getElementById('settingsMsg');
-                    if (msg) msg.textContent = 'Données importées avec succès !';
-                } catch {
-                    const msg = document.getElementById('settingsMsg');
-                    if (msg) msg.textContent = 'Fichier JSON invalide.';
-                }
-            };
-            reader.readAsText(file);
-        }
-
         function saveSettings() {
-            state.profile.name = document.getElementById('setName').value.trim() || 'Bébé';
-            state.profile.sex = document.getElementById('setSex').value;
-            state.profile.birthDate = document.getElementById('setBirth').value;
-            state.profile.weightKg = document.getElementById('setWeight').value.trim();
-            state.profile.heightCm = document.getElementById('setHeight').value.trim();
-            state.profile.doctorPhone = document.getElementById('setDoctorPhone').value.trim();
-            const newCode = document.getElementById('setFamilyCode').value.trim();
-            const codeChanged = newCode !== state.familyCode;
-            state.familyCode = newCode;
+            const oldCode = state.familyCode;
+            state.profile.name = (document.getElementById('setName')?.value || '').trim() || 'Bébé';
+            state.profile.sex = document.getElementById('setSex')?.value || 'girl';
+            state.profile.weightKg = (document.getElementById('setWeight')?.value || '').trim();
+            state.profile.heightCm = (document.getElementById('setHeight')?.value || '').trim();
+            state.profile.birthDate = (document.getElementById('setBirthDate')?.value || '').trim();
+            state.profile.doctorPhone = (document.getElementById('setDoctorPhone')?.value || '').trim();
+            state.familyCode = (document.getElementById('setFamilyCode')?.value || '').trim();
+            state.ntfyTopic = (document.getElementById('setNtfyTopic')?.value || '').trim()
+                .replace(/^https?:\/\/(www\.)?ntfy\.sh\//i, '')
+                .replace(/^\/+|\/+$/g, '');
+
             saveState();
-            if (codeChanged) initFirebaseSync();
             renderAll();
+            if (oldCode !== state.familyCode) initFirebaseSync();
             closeModal();
+        }
+
+        function copyNtfyTopicUrl() {
+            const topicInput = (document.getElementById('setNtfyTopic')?.value || state.ntfyTopic || '').trim();
+            const cleanTopic = topicInput
+                .replace(/^https?:\/\/(www\.)?ntfy\.sh\//i, '')
+                .replace(/^\/+|\/+$/g, '');
+            const msg = document.getElementById('settingsMsg');
+            if (!cleanTopic) {
+                if (msg) msg.textContent = 'Entre d’abord un sujet ntfy.';
+                return;
+            }
+            const url = `https://ntfy.sh/${cleanTopic}`;
+            const ta = document.createElement('textarea');
+            ta.value = url;
+            ta.style.position = 'fixed';
+            ta.style.opacity = '0';
+            document.body.appendChild(ta);
+            ta.select();
+            try {
+                document.execCommand('copy');
+                if (msg) msg.textContent = `Copié : ${url}`;
+            } catch {
+                if (msg) msg.textContent = url;
+            }
+            document.body.removeChild(ta);
+        }
+
+        function testNtfyNotification() {
+            const topicInput = (document.getElementById('setNtfyTopic')?.value || '').trim();
+            const cleanTopic = topicInput
+                .replace(/^https?:\/\/(www\.)?ntfy\.sh\//i, '')
+                .replace(/^\/+|\/+$/g, '');
+            if (cleanTopic) {
+                state.ntfyTopic = cleanTopic;
+                saveLocalState();
+            }
+            const msg = document.getElementById('settingsMsg');
+            if (!state.ntfyTopic) {
+                if (msg) msg.textContent = 'Entre d’abord un sujet ntfy privé.';
+                return;
+            }
+            if (msg) msg.textContent = 'Envoi du test ntfy…';
+            sendNtfyNotification(`Test Petit Nuage pour ${state.profile.name || 'Bébé'}`).then(res => {
+                if (!msg) return;
+                if (res.ok) {
+                    msg.textContent = `[v2] OK (${res.status}) sur "${res.topic}". Si rien dans l'app ntfy : vérifie Réglages iPhone → Notifications → ntfy.`;
+                } else {
+                    msg.textContent = `[v2] Erreur (${res.status || res.reason}). Vérifie VPN, bloqueur de pub ou Relais privé iCloud.`;
+                }
+            });
         }
 
         function resetLocalData() {
@@ -1612,7 +1668,7 @@
         }
 
         if ('serviceWorker' in navigator) {
-            navigator.serviceWorker.register('sw.js').catch(() => {});
+            navigator.serviceWorker.register('sw.js?v=2').then(reg => reg.update()).catch(() => {});
         }
 
         knownLogIds = new Set((state.logs || []).map(l => l.id).filter(Boolean));
